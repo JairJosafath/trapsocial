@@ -37,6 +37,9 @@ It is a personal tool for one person. It is not a product.
 - Replying or sending anything from SocialTrap. The owner replies in the
   original app.
 - More than one user, sign-up, or App Store distribution.
+- Mail accounts that are not Gmail. The owner rarely uses the one they have
+  (Hotmail). It can be auto-forwarded to Gmail, or an IMAP connector on the
+  Pi can be added later; both deliver the same message record.
 - Storing or analysing media (photos, voice notes, attachments). **(my call)**
 - Importing message history from before a platform was connected. **(my call)**
 - Learning from feedback ("this should have notified"). **(my call)**
