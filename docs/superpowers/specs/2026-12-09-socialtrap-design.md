@@ -108,6 +108,7 @@ stored. Only passes are pushed.
 Each stored message has at least:
 
 - platform (`whatsapp`, `gmail`, `instagram`, `linkedin`, `facebook`)
+- which linked account it arrived on (there can be several Gmail accounts)
 - the platform's own message id (used to drop duplicates)
 - sender identity on that platform (phone number, email address, Instagram
   user id, or display name for LinkedIn and Facebook)
@@ -128,15 +129,19 @@ Messages are deleted automatically after 90 days. **(my call)**
 
 ### 5.2 Connectors
 
-**Gmail.** Gmail API with read-only access, using the owner's own Google
-Cloud project. Gmail push (`users.watch`) publishes to a Pub/Sub topic, which
+**Gmail.** One or more Gmail accounts, each linked from the app. Gmail API
+with read-only access, using the owner's own Google Cloud project. Each
+account has its own sign-in, its own watch and its own status. A work (Google
+Workspace) account may need its administrator to approve the app before it
+can be linked. Gmail push (`users.watch`) publishes to a Pub/Sub topic, which
 pushes to a backend HTTPS endpoint; the backend then fetches the new messages.
 Only mail arriving in the inbox counts. The watch has to be renewed on a
 schedule because it expires after 7 days. The Google OAuth app must be set to
 "In production", because in "Testing" the sign-in expires every 7 days.
 
 **LinkedIn and Facebook.** No direct connection. Both send notification
-emails for new messages; the Gmail connector recognises those emails by
+emails for new messages; the Gmail connector recognises, in any linked Gmail
+account, those emails by
 sender and parses them into message records with platform `linkedin` or
 `facebook`, the real sender's name and the message preview. Parsing is
 best-effort: if an email from these senders cannot be parsed, it is kept as a
@@ -148,7 +153,7 @@ objection)**
 owner's account as a companion device, running in one always-on container. It
 only receives. Its session credentials are stored durably so a restart does
 not require linking again. Linking is done once from the app's settings
-screen by scanning a QR code or entering a pairing code. One-to-one and group
+by entering a pairing code (see 5.6). One-to-one and group
 messages are both received.
 
 WhatsApp calls **(my call)**: a call from a listed person is stored as a
@@ -180,13 +185,13 @@ wins.
    plain-language description of what counts as important and
    time-constrained. It answers pass or no pass with a one-line reason.
 
-**Group chats (my call).** Groups are the main source of noise, so a listed
-person writing in a group does not pass on that alone. Each WhatsApp group
-has one of three settings, changed in the app:
-
-- important: every message passes
-- normal (default): only the content step applies
-- muted: stored, never checked, never notified
+**Group chats.** Only groups the owner has allowed can notify. A group is
+not allowed until the owner allows it in the app. In an allowed group every
+message passes, with the reason "group: <name>" **(my call: every message,
+not only those that would also pass the people or content step)**. Messages
+in all other groups are stored, are not sent to the AI model and never
+notify. The app lists the owner's WhatsApp groups so they can be switched on
+or off.
 
 **When the content step fails (my call).** The call is retried. If it still
 fails, the message is stored as "not checked", it does not notify, and the
@@ -242,13 +247,50 @@ size, memory and battery use low. Three screens:
 - **Everything else:** messages that did not pass, with the reason, plus the
   "not checked" ones.
 - **Settings:** people and their identities; the content filter description;
-  WhatsApp group settings; connection status and linking for each platform;
-  turning notifications on for this phone.
+  which WhatsApp groups are allowed; connection status, linking and unlinking
+  for each platform and account; turning notifications on for this phone.
 
 Opening a message shows its text and a button to open the conversation in
 the original app. There is no reply box.
 
-### 5.6 Backend on AWS (my calls)
+### 5.6 Onboarding and linking
+
+The owner wants a good onboarding and does not want to link platforms on the
+backend. All linking happens in the app. The first time the app is opened it
+walks through these steps, one screen each; every step except the first three
+can be skipped and done later from Settings **(order and details are my
+call)**:
+
+```
+1. Add to Home Screen      how-to, shown when opened in Safari
+2. Sign in                 the single owner account
+3. Turn on notifications   asks iOS permission, sends a test push
+4. Gmail                   "Sign in with Google"; "Add another account"
+5. WhatsApp                shows a pairing code to enter in WhatsApp
+                           (Linked devices → Link with phone number)
+6. Instagram               "Sign in with Instagram"
+7. LinkedIn and Facebook   checklist: turn on message emails, pick the
+                           Gmail account they go to
+8. People                  add the first people and their identities
+9. What counts as urgent   the plain-language description, with a
+                           sensible starting text
+10. Done                   summary with a status light per platform
+```
+
+- WhatsApp uses a pairing code, not a QR code, because the app and WhatsApp
+  are on the same phone and a phone cannot scan its own screen.
+- Each linking step shows live status: waiting, linked, or what went wrong.
+- The Google and Instagram sign-ins finish on the backend, and the app picks
+  up the result by checking status. This way linking works even if iOS opens
+  the sign-in page outside the home-screen app.
+- Settings offers the same linking screens later, plus unlinking.
+
+One thing stays outside the app: registering SocialTrap itself with Google
+and Meta (creating the app entries that produce the client id and secret).
+That is done once, as part of the first deploy, and is covered by the setup
+guide.
+
+### 5.7 Backend on AWS (my calls)
 
 - One small always-on container for the WhatsApp client, on the cheapest
   compute that runs reliably.
@@ -279,7 +321,7 @@ Each step leaves something usable.
 | Gmail API, Pub/Sub, Instagram API | Free |
 | WhatsApp container | A few dollars per month |
 | Serverless functions, DynamoDB, static hosting | Mostly inside the AWS free tier |
-| AI model for the content filter | Cents to a few dollars per month, depending on group chat volume |
+| AI model for the content filter | Cents to a few dollars per month, since only non-group messages are checked |
 | Apple | Nothing |
 
 ## 8. Open points
@@ -292,9 +334,6 @@ Each step leaves something usable.
 - **Sample emails:** build step 2 needs a few real LinkedIn and Facebook
   message-notification emails from the owner's inbox, in the language the
   accounts use, to write and test the parsers against.
-- **Gmail accounts:** the design assumes one personal Gmail account. To be
-  confirmed by the owner; several accounts or a work (Google Workspace)
-  account change the connector.
 
 ## 9. Who does what (my call)
 
