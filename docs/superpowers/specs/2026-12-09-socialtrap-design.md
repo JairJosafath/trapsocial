@@ -27,7 +27,7 @@ It is a personal tool for one person. It is not a product.
   - from a person on the owner's list (family, colleagues, girlfriend), or
   - important and time-constrained, for example a payment reminder.
 - Let the owner browse everything that did not pass, inside the app.
-- Let the owner manage the people list and the content filter from the app.
+- Let the owner manage the people list and the filter rules from the app.
 - Keep running costs close to zero.
 
 ### Non-goals (first version)
@@ -86,8 +86,8 @@ touching the rest.
 
 | Approach | Trade-off |
 |---|---|
-| **An AI model judges each message against a plain-language description. Chosen (my call).** | Catches things nobody wrote a rule for. Costs cents per month. Message text goes to a model, which runs inside the owner's AWS account through Bedrock. |
-| Keyword and sender rules | Free and predictable. Misses anything not thought of in advance. |
+| **Rules on the fields of the message. Chosen by the owner.** | Free, predictable, testable. The owner decides exactly what passes. Misses anything no rule describes. |
+| An AI model judges each message | Catches things nobody wrote a rule for. Rejected by the owner as too expensive. |
 
 ## 5. How it works
 
@@ -172,30 +172,88 @@ Google's signed token for Pub/Sub.
 
 ### 5.3 Filters
 
-A message goes through these steps in order. The first one that decides,
-wins.
+Filtering is plain code over the common message record. There is no AI
+model anywhere in the system.
 
-1. **People.** The owner keeps a list of people. Each person has a name and
-   any number of identities: WhatsApp number, email addresses, Instagram
-   account, and the display name used on LinkedIn and Facebook. If the sender
-   matches, the message passes with the reason "person: <name>". This step
-   uses exact matching, never the AI model.
-2. **Content.** Otherwise the AI model gets the message (platform, sender,
-   subject, text cut to a sensible length) together with the owner's
-   plain-language description of what counts as important and
-   time-constrained. It answers pass or no pass with a one-line reason.
+**What comes in.** Three of the sources deliver JSON; WhatsApp delivers
+objects from the client library:
+
+- Gmail: the Pub/Sub push is JSON holding only the account's address and a
+  history id. The backend then asks the Gmail API for the new messages, which
+  come back as JSON with `labelIds`, a plain-text `snippet`, a list of
+  headers (`From`, `Subject`, ...) and a MIME tree whose bodies are
+  base64url. The connector reads the headers, splits `From` into name and
+  address, and takes the `text/plain` part (or strips the HTML part).
+- WhatsApp: Baileys emits `messages.upsert` events carrying decoded message
+  objects. `key.remoteJid` is the chat (ending in `@s.whatsapp.net` for a
+  person, `@g.us` for a group), `key.participant` is the sender inside a
+  group, `pushName` is the display name, and the text sits in
+  `message.conversation`, `message.extendedTextMessage.text` or a media
+  message's `caption`.
+- Instagram: the webhook POSTs JSON: `entry[].messaging[]` with `sender.id`,
+  `timestamp` and `message.text`. The sender id is an Instagram-scoped id;
+  one extra API call turns it into a username.
+- LinkedIn and Facebook: Gmail JSON as above, then a parser per platform
+  pulls the real sender's name and the preview out of the email.
+
+Each connector has one `normalise` function from its raw shape to the common
+record. Rules only ever see the common record.
+
+**Fields a rule can test:**
+
+| Field | Example |
+|---|---|
+| `platform` | `gmail` |
+| `account` | which linked Gmail account |
+| `sender.id` | `+15550123456`, `billing@example.com` |
+| `sender.name` | `Mom` |
+| `chat.type` | `direct` or `group` |
+| `chat.id`, `chat.name` | a WhatsApp group |
+| `subject` | email only |
+| `text` | message text |
+| `labels` | Gmail only, for example `IMPORTANT`, `CATEGORY_PROMOTIONS` |
+
+**Operators:** `is`, `isNot`, `in`, `contains`, `containsAny`, `startsWith`,
+`endsWith`, `matches` (regular expression). Text comparisons ignore case.
+**(my call)**
+
+**A rule** is a name, a list of conditions, and whether all or any of them
+must hold. Rules are stored as JSON, for example:
+
+```json
+{
+  "name": "Payment reminders",
+  "match": "all",
+  "conditions": [
+    { "field": "platform", "op": "is", "value": "gmail" },
+    { "field": "labels", "op": "isNot", "value": "CATEGORY_PROMOTIONS" },
+    { "field": "text", "op": "containsAny",
+      "value": ["payment due", "overdue", "invoice", "final reminder"] }
+  ]
+}
+```
+
+**Evaluation.** In order, first match wins:
+
+1. Group message in a group that is not allowed: stored, no pass, stop.
+2. Group message in an allowed group: pass, reason "group: <name>".
+3. People: the sender matches an identity of a person on the list: pass,
+   reason "person: <name>". A person is a name plus any number of
+   identities (WhatsApp number, email addresses, Instagram account, display
+   name on LinkedIn and Facebook).
+4. Rules, in the order the owner arranged them: the first rule whose
+   conditions hold: pass, reason "rule: <name>".
+5. Nothing matched: stored, no pass.
+
+**Testing a rule in the app (my call).** While editing a rule, the app shows
+which of the stored messages from the last days it would have passed. This
+is how the owner tunes rules without waiting for real traffic.
 
 **Group chats.** Only groups the owner has allowed can notify. A group is
 not allowed until the owner allows it in the app. In an allowed group every
-message passes, with the reason "group: <name>" **(my call: every message,
-not only those that would also pass the people or content step)**. Messages
-in all other groups are stored, are not sent to the AI model and never
-notify. The app lists the owner's WhatsApp groups so they can be switched on
-or off.
-
-**When the content step fails (my call).** The call is retried. If it still
-fails, the message is stored as "not checked", it does not notify, and the
-app shows a visible count of unchecked messages.
+message passes **(my call: every message, not only those that would also
+match a person or a rule)**. The app lists the owner's WhatsApp groups so
+they can be switched on or off.
 
 **When a connector fails (my call).** If WhatsApp is logged out, Gmail access
 is revoked, or a connector has otherwise stopped, the backend sends a push
@@ -209,9 +267,6 @@ warns if this phone's push subscription has lapsed. A backend alarm also
 sends an email to the owner. There is no second paid channel such as SMS.
 This leaves one accepted gap: if push stops working, the owner finds out the
 next time the app is opened, not before.
-
-The model is a small, cheap Claude model on Amazon Bedrock. The exact model
-is picked at build time.
 
 ### 5.4 Notifications
 
@@ -239,14 +294,13 @@ size, memory and battery use low. Three screens:
 ├──────────────────────────┤
 │ ING · Gmail        11:40 │
 │ Payment due 12 December  │
-│ content: payment deadline│
+│ rule: Payment reminders  │
 └──────────────────────────┘
 ```
 
 - **Passed:** messages that notified, newest first, each with its reason.
-- **Everything else:** messages that did not pass, with the reason, plus the
-  "not checked" ones.
-- **Settings:** people and their identities; the content filter description;
+- **Everything else:** messages that did not pass.
+- **Settings:** people and their identities; the rules, with the rule test;
   which WhatsApp groups are allowed; connection status, linking and unlinking
   for each platform and account; turning notifications on for this phone.
 
@@ -272,8 +326,8 @@ call)**:
 7. LinkedIn and Facebook   checklist: turn on message emails, pick the
                            Gmail account they go to
 8. People                  add the first people and their identities
-9. What counts as urgent   the plain-language description, with a
-                           sensible starting text
+9. Rules                   starter rules to switch on and edit, such as
+                           "Payment reminders"
 10. Done                   summary with a status light per platform
 ```
 
@@ -296,6 +350,7 @@ guide.
   compute that runs reliably.
 - Serverless functions behind an HTTPS API for everything else: webhooks,
   the app's API, the filter pipeline, the push sender, scheduled jobs.
+- No AI services.
 - DynamoDB for messages, people, settings, push subscriptions and connector
   state.
 - Sign-in for the single owner account, with sign-up disabled.
@@ -321,7 +376,6 @@ Each step leaves something usable.
 | Gmail API, Pub/Sub, Instagram API | Free |
 | WhatsApp container | A few dollars per month |
 | Serverless functions, DynamoDB, static hosting | Mostly inside the AWS free tier |
-| AI model for the content filter | Cents to a few dollars per month, since only non-group messages are checked |
 | Apple | Nothing |
 
 ## 8. Open points
@@ -348,7 +402,6 @@ live end-to-end check is done together after that.
 - Table design and indexes.
 - Which compute runs the WhatsApp container, within the cost target.
 - Which sign-in mechanism protects the app's API.
-- The exact wording of the prompt for the content step.
+- The starter rules offered during onboarding.
 - Test approach. At minimum: the email parsers, the normalisers and the
-  filter pipeline are tested without calling real platforms or the real
-  model.
+  filter pipeline are tested without calling real platforms.
