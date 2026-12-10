@@ -341,14 +341,15 @@ describe('the mail source: forwarding', () => {
     server.addMessage(plainMail('Second'), { silent: true });
     server.addMessage(plainMail('Third'));
     await until(() => h.items.length === 3);
+    // The bookmark moves only after the relay has queued a message, so it is
+    // written after the item arrives; the client may be idling again before then.
+    const bookmarks = new BookmarkStore(h.sessionDir);
+    await until(async () => (await bookmarks.read(ADDRESS))?.lastUid === 42);
     await until(() => server.idling === 1);
 
     expect(subjectsOf(h)).toEqual(['First', 'Second', 'Third']);
     expect(h.items.map((item) => item.id)).toEqual(['7-40', '7-41', '7-42']);
-    expect(await new BookmarkStore(h.sessionDir).read(ADDRESS)).toEqual({
-      uidValidity: '7',
-      lastUid: 42,
-    });
+    expect(await bookmarks.read(ADDRESS)).toEqual({ uidValidity: '7', lastUid: 42 });
   });
 
   it('forwards the labels of a Gmail account as IMAP exposes them', async () => {
@@ -531,6 +532,10 @@ describe('the mail source: resuming', () => {
     ];
     const source = await startSource(h);
     await until(() => h.items.length === 1);
+    // Both files are written or removed after the item arrives and after the
+    // connection is up: waited for themselves, not for the client idling.
+    await until(async () => (await bookmarks.read(ADDRESS))?.lastUid === 1);
+    await until(async () => (await bookmarks.read('gone@example.com')) === undefined);
     await until(() => server.idling === 1);
 
     expect(await bookmarks.read('gone@example.com')).toBeUndefined();
