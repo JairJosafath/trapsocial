@@ -699,3 +699,32 @@ above.
 | Groups                        | Appear by themselves (group list, incoming messages), not allowed until the owner allows them.                                                                   |
 | Starter rules                 | `STARTER_RULES` in core: payment reminders, sign-in codes, deliveries today. All off until created.                                                              |
 | Meta's Instagram webhook      | Not part of this contract yet. `instagram` is reserved as an envelope source for when the access test passes.                                                    |
+
+## What the backend adds (step 3)
+
+Behaviour the sections above left open, as `packages/backend` implements it.
+None of it changes a type.
+
+- **Base URL.** It is the `AppUrl` output of the deploy
+  (`docs/setup/aws.md`), an API Gateway address without a path. The backend
+  serves the web app's build output from that same address, so the app and
+  the API share an origin; other origins are refused unless the deploy names
+  them.
+- **Sign-in before a password exists.** Until the owner has set a password,
+  `POST /auth/sign-in` answers `409 conflict`.
+- **Ingest, whole request.** API Gateway and Lambda refuse a body over about
+  6 MB before the backend sees it, with an error that has no `ApiErrorBody`.
+  A full batch of 25 envelopes of 256 KiB is larger than that. The relay
+  already treats this like `413`: it sends the envelopes one per request.
+- **Ingest, cut off half-way.** An envelope whose raw payload was stored but
+  whose handling did not finish (the request failed) is handled again when
+  it is sent again, and is then `accepted`, not `duplicate`.
+- **`POST /app/messages/seen`** takes at most 500 keys.
+- **`POST /app/rules/test`** stops reading after 15 seconds and answers with
+  what it has: `scanned` is then smaller than the number of stored messages
+  in the period.
+- **`POST /app/push/test`** answers `500 internal` when the push service did
+  not take the push for another reason than the subscription being gone.
+- **Alerts.** A push about a failed connection or a quiet relay that reached
+  no phone is sent again at the next heartbeat or watchdog run (every 5
+  minutes). While the relay stays quiet the owner is reminded once a day.
