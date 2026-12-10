@@ -30,9 +30,12 @@ const normalised: NormalisedMessage = {
 };
 
 describe('normaliser registry', () => {
-  it('has the email normaliser; step 7 adds WhatsApp', () => {
-    expect(Object.keys(normalisers)).toEqual(['email']);
-    expect(normalise(envelope)).toEqual({ outcome: 'unsupported', source: 'whatsapp' });
+  it('has the email and WhatsApp normalisers, and none for the bridge trial', () => {
+    expect(Object.keys(normalisers)).toEqual(['email', 'whatsapp']);
+    expect(normalise({ ...envelope, source: 'matrix' })).toEqual({
+      outcome: 'unsupported',
+      source: 'matrix',
+    });
   });
 
   it('uses the normaliser registered for the envelope source', () => {

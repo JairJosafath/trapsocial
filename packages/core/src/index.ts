@@ -11,3 +11,4 @@ export * from './notification.js';
 export * from './settings.js';
 export * from './starter-rules.js';
 export * from './validate.js';
+export * from './whatsapp/index.js';
