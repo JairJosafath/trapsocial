@@ -16,6 +16,7 @@ backend: `docs/api.md`.
 | `src/source.ts`              | The source interface: start, emit raw items, report connections, carry out commands.                        |
 | `src/sources/index.ts`       | The source list. A new source is added here.                                                                |
 | `src/sources/test-source.ts` | The built-in test source: made-up items, and the smallest example of a source.                              |
+| `src/sources/mail/`          | The mail source: one read-only IMAP connection per linked account, `mail.link` and `mail.unlink`.           |
 | `src/envelope.ts`            | Wraps an item in the envelope of `@socialtrap/core` and gives it its id.                                    |
 | `src/queue.ts`               | The queue on disk: one file per envelope, in order, written before anything is sent.                        |
 | `src/forwarder.ts`           | Sends the queue to ingest, in order, with retries; handles `accepted`, `duplicate`, `rejected`.             |

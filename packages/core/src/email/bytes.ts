@@ -64,33 +64,39 @@ export function decodeBase64(value: string): Uint8Array {
 }
 
 const HEX = /^[0-9A-Fa-f]{2}$/;
+const EQUALS = 0x3d;
 
 /**
  * Decodes quoted-printable (RFC 2045 6.7): `=XX` is a byte, `=` at the end
  * of a line joins it with the next, spaces before a line end are dropped.
- * What is not valid is kept as it is.
+ * What is not valid is kept as it is. Works line by line, in one pass.
  */
 export function decodeQuotedPrintable(value: ByteString): Uint8Array {
   const out: number[] = [];
-  const text = value.replace(/[ \t]+(\r?\n|$)/g, '$1');
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text.charAt(i);
-    if (char !== '=') {
-      out.push(text.charCodeAt(i) & 0xff);
-      continue;
+  const lines = value.split('\n');
+  for (const [index, line] of lines.entries()) {
+    const last = index === lines.length - 1;
+    const carriageReturn = line.endsWith('\r');
+    let end = line.length - (carriageReturn ? 1 : 0);
+    while (end > 0 && (line.charAt(end - 1) === ' ' || line.charAt(end - 1) === '\t')) end -= 1;
+    const soft = end > 0 && line.charAt(end - 1) === '=';
+    if (soft) end -= 1;
+    for (let i = 0; i < end; i += 1) {
+      const code = line.charCodeAt(i);
+      if (code === EQUALS) {
+        if (i + 2 < end && HEX.test(line.slice(i + 1, i + 3))) {
+          out.push(Number.parseInt(line.slice(i + 1, i + 3), 16));
+          i += 2;
+          continue;
+        }
+        // An escape at the very end that was cut off: nothing to add.
+        if (last && i + 2 >= end) break;
+      }
+      out.push(code & 0xff);
     }
-    const pair = text.slice(i + 1, i + 3);
-    if (HEX.test(pair)) {
-      out.push(Number.parseInt(pair, 16));
-      i += 2;
-    } else if (pair.startsWith('\r\n')) {
-      i += 2;
-    } else if (pair.startsWith('\n')) {
-      i += 1;
-    } else if (i + 1 >= text.length) {
-      // A soft line break, or an escape that was cut off: nothing to add.
-    } else {
-      out.push(0x3d);
+    if (!soft && !last) {
+      if (carriageReturn) out.push(0x0d);
+      out.push(0x0a);
     }
   }
   return Uint8Array.from(out);
