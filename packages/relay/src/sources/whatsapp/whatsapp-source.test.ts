@@ -107,6 +107,12 @@ async function pair(h: Harness): Promise<string> {
   return pairingCode;
 }
 
+function first(items: RawItem[]): RawItem {
+  const item = items[0];
+  if (item === undefined) throw new Error('nothing was forwarded');
+  return item;
+}
+
 function textMessage(id: string, text: string, extra: Record<string, unknown> = {}): unknown {
   return {
     key: { remoteJid: `${FRIEND}@s.whatsapp.net`, fromMe: false, id },
@@ -182,9 +188,9 @@ describe('the WhatsApp source', () => {
 
   it('does not pair over a linked session that works', async () => {
     const h = await linked();
-    await expect(
-      h.source.handleCommand(command('whatsapp.pair', { phoneNumber: `+${OWNER}` })),
-    ).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/linked already/) });
+    const refused = h.source.handleCommand(command('whatsapp.pair', { phoneNumber: `+${OWNER}` }));
+    await expect(refused).rejects.toMatchObject({ code: 'failed' });
+    await expect(refused).rejects.toThrow(/linked already/);
   });
 
   it('connects again by itself with a growing pause after the connection drops', async () => {
@@ -261,7 +267,7 @@ describe('the WhatsApp source', () => {
       ['whatsapp', `+${OWNER}`, '3EB0A1'],
       ['whatsapp', `+${OWNER}`, '3EB0A2'],
     ]);
-    const envelope = toEnvelope(h.items[0] as RawItem, 1765300000);
+    const envelope = toEnvelope(first(h.items), 1765300000);
     expect(envelope.id).toBe(`whatsapp:+${OWNER}:3EB0A1`);
     expect(normalise(envelope)).toMatchObject({
       outcome: 'message',
@@ -316,7 +322,7 @@ describe('the WhatsApp source', () => {
       messageTimestamp: 1765299990,
       message: { conversation: 'From a hidden id', messageContextInfo: {} },
     });
-    const result = normalise(toEnvelope(h.items[0] as RawItem, 1765300000));
+    const result = normalise(toEnvelope(first(h.items), 1765300000));
     expect(result).toMatchObject({ message: { sender: { id: `+${FRIEND}` } } });
   });
 
@@ -337,7 +343,7 @@ describe('the WhatsApp source', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(h.items).toHaveLength(1);
     expect(h.items[0]).toMatchObject({ id: 'call/CALL0001' });
-    expect(normalise(toEnvelope(h.items[0] as RawItem, 1765300000))).toMatchObject({
+    expect(normalise(toEnvelope(first(h.items), 1765300000))).toMatchObject({
       outcome: 'message',
       message: { kind: 'call', text: '[video call]', receivedAt: 1765299995 },
     });

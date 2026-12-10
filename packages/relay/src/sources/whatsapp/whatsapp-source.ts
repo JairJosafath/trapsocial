@@ -143,6 +143,11 @@ export class WhatsAppSource implements Source {
     this.#pause = this.#tuning.backoff.firstMs;
   }
 
+  /** Asked on purpose after every wait: stopping happens meanwhile. */
+  #stopped(): boolean {
+    return this.#stopping.signal.aborted;
+  }
+
   get #authDir(): string {
     const context = this.#context;
     if (context === undefined) throw new Error('the WhatsApp source is not started');
@@ -280,7 +285,7 @@ export class WhatsAppSource implements Source {
       if (generation === this.#generation) this.#reconnectLater();
       return undefined;
     }
-    if (generation !== this.#generation || this.#stopping.signal.aborted) {
+    if (generation !== this.#generation || this.#stopped()) {
       await socket.close();
       return undefined;
     }

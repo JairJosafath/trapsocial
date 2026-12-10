@@ -157,7 +157,8 @@ async function readCreds(authDir: string): Promise<FakeCreds> {
   try {
     return JSON.parse(await readFile(join(authDir, 'creds.json'), 'utf8')) as FakeCreds;
   } catch {
-    return {};
+    // Like Baileys' `initAuthCreds`: a new session is not registered.
+    return { registered: false };
   }
 }
 

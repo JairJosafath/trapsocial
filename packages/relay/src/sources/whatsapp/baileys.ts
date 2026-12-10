@@ -137,7 +137,7 @@ export function adaptSocket(
         listener(calls);
       });
     },
-    isRegistered: () => sock.authState.creds.registered === true,
+    isRegistered: () => sock.authState.creds.registered,
     accountDigits: () => digitsOfJid(sock.authState.creds.me?.id),
     requestPairingCode: (digits) => sock.requestPairingCode(digits),
     async listGroups(): Promise<WhatsAppGroup[]> {
@@ -164,6 +164,11 @@ export function baileysConnector(log: Logger): WhatsAppConnector {
   return {
     async open(authDir: string): Promise<WhatsAppSocket> {
       const baileys = await import('baileys');
+      // Baileys marks the file-per-key session store deprecated in favour of
+      // its SQLite one, which needs the native module `better-sqlite3` built
+      // for the Pi. The file store is still supported and safe for one
+      // process, and the relay is one process.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       const { state, saveCreds } = await baileys.useMultiFileAuthState(authDir);
       const logger = quietLogger(log);
       const auth: AuthenticationState = {

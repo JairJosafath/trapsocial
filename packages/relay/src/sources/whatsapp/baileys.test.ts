@@ -56,7 +56,7 @@ describe('the adapted socket', () => {
   function adapted(): { fake: FakeBaileys; saved: number[]; log: MemoryLogger } & {
     socket: ReturnType<typeof adaptSocket>;
   } {
-    const fake = new FakeBaileys({});
+    const fake = new FakeBaileys({ registered: false });
     const saved: number[] = [];
     const log = new MemoryLogger();
     const socket = adaptSocket(
@@ -144,6 +144,8 @@ describe('the installed Baileys', () => {
   it('has what the connector uses', async () => {
     const baileys = await import('baileys');
     expect(typeof baileys.makeWASocket).toBe('function');
+    // Deprecated in Baileys, still supported; see `baileysConnector`.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     expect(typeof baileys.useMultiFileAuthState).toBe('function');
     expect(typeof baileys.makeCacheableSignalKeyStore).toBe('function');
     expect(baileys.Browsers.ubuntu('Chrome')).toHaveLength(3);
