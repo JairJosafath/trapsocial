@@ -18,11 +18,36 @@ describe('secrets', () => {
     await expect(secrets.decrypt('not sealed')).rejects.toThrow();
   });
 
-  it('refuses a sealed value that was changed', async () => {
+  // Tampers with the decoded bytes, not the base64url text: the last character
+  // of a base64url string can carry unused bits, so changing it may leave the
+  // bytes as they were.
+  function partBytes(sealed: string, part: number): Buffer {
+    return Buffer.from(sealed.split('.')[part] ?? '', 'base64url');
+  }
+
+  function flipBit(sealed: string, part: number, byte: number): string {
+    const parts = sealed.split('.');
+    const bytes = partBytes(sealed, part);
+    bytes.writeUInt8(bytes.readUInt8(byte) ^ 0x01, byte);
+    parts[part] = bytes.toString('base64url');
+    return parts.join('.');
+  }
+
+  it.each([
+    ['the IV', 1],
+    ['the tag', 2],
+    ['the ciphertext', 3],
+  ])('refuses a sealed value whose %s was changed', async (_name, part) => {
     const secrets = new Secrets(new MemorySecretStore());
     const sealed = await secrets.encrypt('value');
-    const last = sealed.at(-1) === 'A' ? 'B' : 'A';
-    await expect(secrets.decrypt(sealed.slice(0, -1) + last)).rejects.toThrow();
+    const size = partBytes(sealed, part).length;
+    expect(size).toBeGreaterThan(0);
+    for (const byte of [0, size - 1]) {
+      const tampered = flipBit(sealed, part, byte);
+      expect(tampered).not.toBe(sealed);
+      await expect(secrets.decrypt(tampered)).rejects.toThrow();
+    }
+    expect(await secrets.decrypt(sealed)).toBe('value');
   });
 
   it('creates the VAPID keys once and reads the store once per container', async () => {
