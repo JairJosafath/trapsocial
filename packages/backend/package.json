@@ -15,9 +15,17 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "set-password": "tsc -b && node dist/cli/set-password.js"
   },
   "dependencies": {
-    "@socialtrap/core": "*"
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "@socialtrap/core": "*",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/web-push": "^3.6.4"
   }
 }
