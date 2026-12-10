@@ -1,0 +1,12 @@
+# What the build of packages/relay/Dockerfile does not need. The build context
+# is the root of the repository.
+**/node_modules
+**/dist
+**/cdk.out
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+.git
+.github
+docs

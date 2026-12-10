@@ -99,7 +99,7 @@ async function pair(
     io.print('The address of the backend is needed: set SOCIALTRAP_API_URL.');
     return 2;
   }
-  const code = codeArgument ?? (await io.ask('Pairing code from the app (Settings, Relay): '));
+  const code = codeArgument ?? (await io.ask('Pairing code from the app: '));
   if (code === undefined || code.trim() === '') {
     io.print('A pairing code is needed: socialtrap-relay pair CODE');
     return 2;
