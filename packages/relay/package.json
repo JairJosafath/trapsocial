@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@socialtrap/core": "*",
+    "baileys": "^7.2.0",
     "imapflow": "^2.12.2"
   },
   "bin": {
