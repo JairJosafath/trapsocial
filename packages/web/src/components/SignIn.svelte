@@ -15,10 +15,14 @@
     try {
       await app.signIn(password);
     } catch (error) {
-      problem =
-        error instanceof ApiError && error.code === 'unauthorized'
-          ? 'That is not the password.'
-          : errorText(error);
+      if (error instanceof ApiError && error.code === 'unauthorized') {
+        problem = 'That is not the password.';
+      } else if (error instanceof ApiError && error.code === 'conflict') {
+        // docs/api.md, "What the backend adds": 409 until a password exists.
+        problem = 'No password has been set yet. Set one as the backend’s setup guide says.';
+      } else {
+        problem = errorText(error);
+      }
     } finally {
       busy = false;
     }
