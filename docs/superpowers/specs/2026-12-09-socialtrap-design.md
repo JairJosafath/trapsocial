@@ -1,7 +1,7 @@
 # SocialTrap design
 
 Date: 2026-12-09
-Status: draft, waiting for approval
+Status: approved by the owner on 2026-12-10 ("work on this project"). Build roadmap: `docs/plan.md`.
 
 Lines marked **(my call)** are decisions made by the design author, not by the
 owner. Everything else was said or chosen by the owner.
@@ -21,7 +21,7 @@ It is a personal tool for one person. It is not a product.
 
 ### Goals
 
-- Collect incoming messages from WhatsApp, Gmail, Instagram, LinkedIn and
+- Collect incoming messages from WhatsApp, email, Instagram, LinkedIn and
   Facebook in one backend on AWS.
 - Notify the owner's iPhone only for messages that pass the filters:
   - from a person on the owner's list (family, colleagues, girlfriend),
@@ -37,9 +37,6 @@ It is a personal tool for one person. It is not a product.
 - Replying or sending anything from SocialTrap. The owner replies in the
   original app.
 - More than one user, sign-up, or App Store distribution.
-- Mail accounts that are not Gmail. The owner rarely uses the one they have
-  (Hotmail). It can be auto-forwarded to Gmail, or an IMAP connector on the
-  Pi can be added later; both deliver the same message record.
 - Storing or analysing media (photos, voice notes, attachments). **(my call)**
 - Importing message history from before a platform was connected. **(my call)**
 - Learning from feedback ("this should have notified"). **(my call)**
@@ -61,11 +58,11 @@ It is a personal tool for one person. It is not a product.
 
 - One user, one iPhone.
 - The work (storing, parsing, filtering, pushing) runs on AWS Lambda.
-- Every source that can send requests to the backend does so directly,
-  through API Gateway, because that is more reliable than a device at home.
-- A Raspberry Pi 5 at the owner's home stands in only for what cannot call a
-  URL: the WhatsApp client, and the bridges during their trial. It does as
-  little as possible besides forwarding.
+- A Raspberry Pi 5 at the owner's home holds the continuous connections:
+  the WhatsApp client, the mail listeners, and the bridges during their
+  trial. It does as little as possible besides forwarding.
+- A source that can send requests to the backend by itself (the official
+  Instagram webhook, if it is used) calls API Gateway directly.
 - Only AWS services with a permanent free allowance. No EC2 or other
   always-on AWS compute.
 - No Apple Developer Program membership, so no native push (APNs).
@@ -78,10 +75,10 @@ It is a personal tool for one person. It is not a product.
 
 | Approach | Trade-off |
 |---|---|
-| **Sources that can call a URL post straight to API Gateway and Lambda. A Raspberry Pi at home holds only the connections that cannot. Chosen by the owner.** | Free permanently. Mail keeps working when the Pi is down. The Pi's connections come from a home IP address, which looks normal to the platforms. If home power or internet drops, only WhatsApp (and the bridges) are delayed until it is back. |
-| The Pi holds every connection, including mail over IMAP | One kind of source. Everything stops when the Pi does. |
+| **A Raspberry Pi at home holds the connections (WhatsApp, mail, bridges) and forwards to API Gateway and Lambda. Chosen by the owner.** | Free permanently. The Pi stays simple. The connections come from a home IP address, which looks normal to the platforms. If home power or internet drops, messages are delayed until it is back, and the cloud watchdog says so. |
+| Mail through the Gmail API with Pub/Sub, the Pi only for WhatsApp | Mail keeps flowing when the Pi is down. Needs a Google Cloud project and app registration, and covers Gmail only. Considered and dropped by the owner in favour of IMAP. |
 | Everything on one always-on cloud server | One thing to deploy. Free only for about a year on AWS, then about $5–8 per month. |
-| Only webhooks, no always-on machine at all | Rules out the open-source WhatsApp client and the bridges. |
+| Only webhooks, no always-on machine at all | Rules out the open-source WhatsApp client, IMAP and the bridges. |
 
 ### The app
 
@@ -105,14 +102,14 @@ the web app later.
 
 | Approach | Trade-off |
 |---|---|
-| **Gmail API with Pub/Sub push. Chosen by the owner.** | Google calls the backend directly, so mail does not depend on the Pi. Gmail accounts only. Needs a free Google Cloud project and a renewal every few days, which a scheduled Lambda does. |
-| IMAP with IDLE | Works with any provider and needs no Google Cloud project, but needs a permanent connection, so it would run on the Pi. |
+| **IMAP with IDLE, on the Pi. Chosen by the owner.** | Open standard, works with any provider (Gmail, Hotmail, ...) and any number of accounts, no Google Cloud project. Needs a permanent connection and an app password per account. Mail is delayed while the Pi is down. |
+| Gmail API with Pub/Sub push | Google calls the backend directly, so mail does not depend on the Pi. Gmail only, needs a Google Cloud project, app registration and a renewal job. |
 
 ### Instagram, Facebook Messenger, LinkedIn
 
 | Approach | Trade-off |
 |---|---|
-| **Notification emails as the baseline for all three.** | No extra login. They arrive through Gmail, so they reach the backend directly. They are previews, depend on each platform's email settings, and are fragile to parse. |
+| **Notification emails as the baseline for all three.** | No extra login. They arrive through the linked mail accounts. They are previews, depend on each platform's email settings, and are fragile to parse. |
 | **Official Instagram webhooks, tested first for Instagram.** | Meta calls the backend directly. Needs a creator account and a Meta app, and it is unclear whether it delivers messages from everyone without Meta's app review. A small test settles it. |
 | **Open-source bridges on the Pi, as a trial. The owner said "we could try" them.** | The mautrix bridges deliver the real messages in one JSON format, but log in as the owner, so the ban risk accepted for WhatsApp extends to those accounts, and they add a Matrix server to run on the Pi. |
 
@@ -126,18 +123,17 @@ the web app later.
 ## 5. How it works
 
 ```
-Gmail (Google push) ───────────┐
-Instagram (Meta webhook) ──────┤           AWS (always-free services)
-                               │   ┌────────────────────────────────────┐
-Raspberry Pi 5 (home)          ├──→│ API Gateway → ingest Lambda        │
-┌───────────────────────────┐  │   │   1. store raw payload             │
-│ WhatsApp client ─┐        │  │   │   2. normalise                     │
-│ bridges (trial) ─┴→ relay ├──┘   │   3. filter                        │
-└───────────────────────────┘      │   4. store message                 │
-                                   │   5. pass → Web Push to the iPhone │
-iPhone web app ←───── HTTPS ──────→│ API Gateway → app API Lambda       │
-                                   │ scheduled Lambdas (watchdog,       │
-                                   │   Gmail renewal)                   │
+Raspberry Pi 5 (home)                      AWS (always-free services)
+┌───────────────────────────┐      ┌────────────────────────────────────┐
+│ WhatsApp client ─┐        │      │ API Gateway → ingest Lambda        │
+│ IMAP listeners ──┼→ relay ├─────→│   1. store raw payload             │
+│ bridges (trial) ─┘        │      │   2. normalise                     │
+└───────────────────────────┘      │   3. filter                        │
+                                   │   4. store message                 │
+Instagram (Meta webhook, ─────────→│   5. pass → Web Push to the iPhone │
+  if the access test passes)       │                                    │
+                                   │ API Gateway → app API Lambda       │
+iPhone web app ←───── HTTPS ──────→│ scheduled Lambda (watchdog)        │
                                    └────────────────────────────────────┘
 ```
 
@@ -145,8 +141,7 @@ iPhone web app ←───── HTTPS ──────→│ API Gateway →
 
 The relay is the program on the Pi. It exists only for the sources that
 cannot call a URL: it holds their connections and forwards what arrives. It
-does not parse, filter or decide anything. Gmail and Instagram do not pass
-through it.
+does not parse, filter or decide anything.
 
 - **Forwarding.** Each incoming item is wrapped in a small JSON envelope and
   POSTed to the ingest endpoint:
@@ -157,14 +152,16 @@ through it.
   ```
 
   `raw` is what the source delivered, untouched: the WhatsApp client's
-  message object, or a Matrix event from a bridge.
+  message object, an email's headers and text parts, or a Matrix event from
+  a bridge.
 - **Queue.** If the endpoint cannot be reached, envelopes are kept on disk
   and sent in order when it is back. Nothing is dropped. **(my call)**
 - **Heartbeat.** The relay reports regularly that it is alive and the state
   of each connection. **(my call)**
 - **Commands.** The relay only makes outgoing connections; nothing at home is
   opened to the internet. It fetches pending commands from the cloud
-  (produce a WhatsApp pairing code, unlink) by polling.
+  (link or unlink a mail account, produce a WhatsApp pairing code) by
+  polling.
   **(my call)**
 - **Sessions.** The WhatsApp session and any bridge sessions live on the
   Pi's disk and survive restarts. **(my call)**
@@ -175,14 +172,13 @@ through it.
 
 ### 5.2 Sources
 
-**Gmail (direct).** Any number of Gmail accounts, each linked from the app
-with "Sign in with Google", read-only. Gmail push (`users.watch`) publishes
-to a Pub/Sub topic, which POSTs to the ingest endpoint; the backend then
-fetches the new messages from the Gmail API. Only mail arriving in the inbox
-counts. A scheduled Lambda renews each account's watch, which expires after
-7 days. The Google OAuth app must be set to "In production", because in
-"Testing" the sign-in expires every 7 days. A work (Google Workspace)
-account may need its administrator to approve the app.
+**Email (through the Pi).** Any number of accounts at any provider, over
+IMAP. The relay keeps one IDLE connection per account on the inbox and, for
+each new message, forwards the headers and the text and HTML parts.
+Attachments are not fetched. After a disconnect it resumes from the last
+message it forwarded. Each account is linked from the app with its address
+and an app password. For Gmail accounts the labels IMAP exposes are
+forwarded too.
 
 **WhatsApp (through the Pi).** The open-source client Baileys **(my call)**, linked to the
 owner's account as a companion device. It only receives. Linking is done once
@@ -191,8 +187,8 @@ calls are forwarded. If the Pi is offline, WhatsApp holds messages and
 delivers them on reconnect; after about two weeks offline WhatsApp unlinks
 the device and it has to be linked again.
 
-**LinkedIn, Facebook, Instagram: baseline (direct).** Their notification
-emails, arriving through any linked Gmail account. A parser per platform
+**LinkedIn, Facebook, Instagram: baseline.** Their notification
+emails, arriving through any linked mail account. A parser per platform
 recognises them by sender and turns them into message records with the real
 sender's name and the message preview. If such an email cannot be parsed it
 is kept as a normal email. The owner turns on email notifications for
@@ -214,11 +210,9 @@ and not federated. **(trial scope is my call)**
 
 ### 5.3 Ingest on Lambda
 
-Everything arrives at one ingest endpoint behind API Gateway: Google's
-push, Meta's webhook and the relay's envelopes. Each caller is verified:
-Google's signed token, Meta's signature header, the relay's secret. For a
-Gmail push the function first fetches the new messages, since the push only
-says that something changed. Then, for each item, in this order:
+Everything arrives at one ingest endpoint behind API Gateway: the relay's
+envelopes, and Meta's webhook if it is used. Each caller is verified: the
+relay's secret, Meta's signature header. For each item, in this order:
 
 1. **Store the raw payload** exactly as received. This is the source of
    truth: tests are built from these, and stored payloads can be replayed
@@ -236,7 +230,7 @@ one changes nothing. Messages sent by the owner are dropped. **(my calls)**
 
 ```ts
 type Message = {
-  platform: "whatsapp" | "gmail" | "instagram" | "linkedin" | "facebook";
+  platform: "whatsapp" | "email" | "instagram" | "linkedin" | "facebook";
   account: string;                       // which linked account it arrived on
   id: string;                            // the platform's own message id
   sender: { id: string; name: string };  // phone number, email address, ...
@@ -244,7 +238,7 @@ type Message = {
   kind: "message" | "call";
   subject?: string;                      // email only
   text: string;
-  labels?: string[];                     // Gmail only
+  labels?: string[];                     // Gmail accounts only
   receivedAt: number;
   verdict: { pass: boolean; reason: string };
   seen: boolean;
@@ -258,12 +252,9 @@ are deleted automatically after 90 days. **(my calls)**
 
 What each source's raw payload looks like:
 
-- **Gmail:** the push is JSON holding only the account's address and a
-  history id. The messages fetched from the Gmail API are JSON with
-  `labelIds`, a plain-text `snippet`, a list of headers (`From`, `Subject`,
-  ...) and a MIME tree whose bodies are base64url. `From` is split into name
-  and address; the text comes from the `text/plain` part, or from the HTML
-  part with tags stripped.
+- **Email:** an RFC 822 message: header lines (`From`, `Subject`, `Date`,
+  ...) and MIME parts. `From` is split into name and address; the text comes
+  from the `text/plain` part, or from the HTML part with tags stripped.
 - **Instagram webhook:** JSON with `entry[].messaging[]`, each holding
   `sender.id`, `timestamp` and `message.text`. The sender id is an
   Instagram-scoped id; one extra API call turns it into a username.
@@ -312,8 +303,8 @@ them must hold. Rules are stored as JSON:
   "name": "Payment reminders",
   "match": "all",
   "conditions": [
-    { "field": "platform", "op": "is", "value": "gmail" },
-    { "field": "labels", "op": "isNot", "value": "CATEGORY_PROMOTIONS" },
+    { "field": "platform", "op": "is", "value": "email" },
+    { "field": "sender.id", "op": "endsWith", "value": "@example-bank.com" },
     { "field": "text", "op": "containsAny",
       "value": ["payment due", "overdue", "invoice", "final reminder"] }
   ]
@@ -322,7 +313,7 @@ them must hold. Rules are stored as JSON:
 
 | Field | Example |
 |---|---|
-| `platform` | `gmail` |
+| `platform` | `email` |
 | `account` | which linked account |
 | `sender.id` | `+15550123456`, `billing@example.com` |
 | `sender.name` | `Mom` |
@@ -331,7 +322,7 @@ them must hold. Rules are stored as JSON:
 | `kind` | `message` or `call` |
 | `subject` | email only |
 | `text` | message text |
-| `labels` | Gmail only, for example `IMPORTANT`, `CATEGORY_PROMOTIONS` |
+| `labels` | Gmail accounts only, whatever IMAP exposes |
 
 Operators: `is`, `isNot`, `in`, `contains`, `containsAny`, `startsWith`,
 `endsWith`, `matches` (regular expression). Text comparisons ignore case.
@@ -349,15 +340,12 @@ parser is tested with recorded raw payloads.
 
 ### 5.6 Noticing failures
 
-- **A direct source stops** (Gmail access revoked, a watch renewal fails,
-  the Instagram token expires): the backend sees it itself and sends a push
-  naming it.
-- **WhatsApp on the Pi drops** (logged out): the relay reports it in its
-  heartbeat and the backend sends a push.
+- **A connection on the Pi drops** (WhatsApp logged out, a mail password
+  refused): the relay reports it in its heartbeat and the backend sends a
+  push naming it.
 - **The Pi itself goes quiet** (power, internet, crash): a scheduled Lambda
   checks the time of the last heartbeat and sends a push when it is too old.
-  This check runs in the cloud, so it works when the Pi does not. Gmail keeps
-  flowing meanwhile.
+  This check runs in the cloud, so it works when the Pi does not.
 - **Push itself is broken:** a push cannot report that. Every time the app is
   opened it shows when the relay and each connection last worked and warns if
   this phone's push subscription has lapsed. This leaves one accepted gap: if
@@ -388,7 +376,7 @@ compiles to plain JavaScript with almost no runtime. Three screens:
 │ Are you coming Sunday?   │
 │ person: Mom              │
 ├──────────────────────────┤
-│ Bank · Gmail       11:40 │
+│ Bank · Email       11:40 │
 │ Payment due 12 December  │
 │ rule: Payment reminders  │
 └──────────────────────────┘
@@ -407,7 +395,7 @@ the original app. There is no reply box.
 
 The owner wants a good onboarding and does not want to link platforms on the
 backend. All account linking happens in the app. The first time the app is
-opened it walks through these steps, one screen each; everything from step 4
+opened it walks through these steps, one screen each; everything from step 5
 on can be skipped and done later from Settings **(order and details are my
 call)**:
 
@@ -415,37 +403,31 @@ call)**:
 1. Add to Home Screen      how-to, shown when opened in Safari
 2. Sign in                 the single owner account
 3. Turn on notifications   asks iOS permission, sends a test push
-4. Gmail                   "Sign in with Google"; "Add another account"
-5. LinkedIn, Facebook,     checklist: turn on message emails and say
-   Instagram               which Gmail account they go to
-6. WhatsApp                shows whether the Raspberry Pi is online, then
-                           a pairing code to enter in WhatsApp
+4. Relay                   shows whether the Raspberry Pi is online
+5. Email                   address and app password, with a how-to per
+                           provider; "Add another account"
+6. LinkedIn, Facebook,     checklist: turn on message emails and say
+   Instagram               which mail account they go to
+7. WhatsApp                shows a pairing code to enter in WhatsApp
                            (Linked devices → Link with phone number)
-7. People                  add the first people and their identities
-8. Groups                  switch on the WhatsApp groups that may notify
-9. Rules                   starter rules to switch on and edit, such as
+8. People                  add the first people and their identities
+9. Groups                  switch on the WhatsApp groups that may notify
+10. Rules                  starter rules to switch on and edit, such as
                            "Payment reminders"
-10. Done                   summary with a status light per connection
+11. Done                   summary with a status light per connection
 ```
 
 - WhatsApp uses a pairing code, not a QR code, because the app and WhatsApp
   are on the same phone.
 - Each linking step shows live status: waiting, linked, or what went wrong.
-- The Google sign-in finishes on the backend and the app picks up the result
-  by checking status, so linking works even if iOS opens the sign-in page
-  outside the home-screen app.
-- For WhatsApp the app sends the request to the backend, the relay picks it
-  up as a command, and the pairing code and result come back the same way.
-- If the Instagram webhook test succeeds, a "Sign in with Instagram" step is
-  added after Gmail.
+  The app sends the request to the backend, the relay picks it up as a
+  command, and the result comes back through the relay's status.
 - Settings offers the same linking screens later, plus unlinking.
 
-Three things stay outside the app, each done once and covered by a setup
-guide: deploying the backend to AWS; registering SocialTrap with Google (and
-with Meta, if Instagram webhooks are used) to get the client id and secret
-that the sign-in buttons need; and installing the relay on the Pi and pairing
-it with the backend. During the bridge trial, bridge logins are also done on
-the Pi; in-app linking for bridges is designed only if they are kept.
+Two things stay outside the app, each done once and covered by a setup
+guide: deploying the backend to AWS, and installing the relay on the Pi and
+pairing it with the backend. During the bridge trial, bridge logins are also
+done on the Pi; in-app linking for bridges is designed only if they are kept.
 
 ### 5.10 AWS (my calls)
 
@@ -454,14 +436,13 @@ the Pi; in-app linking for bridges is designed only if they are kept.
   this volume. A Lambda function URL is the alternative that stays at exactly
   zero. The builder confirms current allowances and tells the owner before
   picking anything other than API Gateway.
-- Lambda for ingest, the app's API, the push sender, the watchdog and the
-  Gmail watch renewal.
+- Lambda for ingest, the app's API, the push sender and the watchdog.
 - DynamoDB for raw payloads, messages, people, groups, rules, push
   subscriptions, relay state and pending commands.
-- Scheduled triggers for the watchdog and the Gmail renewal.
+- A scheduled trigger for the watchdog.
 - Sign-in for the single owner account, with sign-up disabled.
-- Google and Instagram tokens and push keys stored encrypted, never in the
-  repository.
+- Mail passwords and push keys stored encrypted in the cloud, never in the
+  repository. The relay fetches its account settings from the backend.
 - The web app served as static files over HTTPS.
 - Everything defined as code with AWS CDK.
 - TypeScript for the Lambda code, the relay, the web app and the
@@ -471,24 +452,20 @@ the Pi; in-app linking for bridges is designed only if they are kept.
 
 Each step leaves something usable.
 
-1. Cloud core: ingest endpoint, storage, filter engine, push, the web app
-   with onboarding. Proven with recorded payloads before any real source
-   exists.
-2. Gmail: the first real end-to-end path. No Raspberry Pi needed yet.
-3. LinkedIn, Facebook and Instagram notification-email parsers.
-4. The relay on the Pi with WhatsApp.
-5. The Instagram webhook test, and the connector if it passes.
-6. The bridge trial.
+The steps, their order and what each one touches are in `docs/plan.md`.
+In short: project skeleton and CI; shared contracts and the filter engine;
+then the AWS backend, the web app and the relay side by side; then mail over
+IMAP; then WhatsApp; then the notification-email parsers, the Instagram
+webhook test and the bridge trial.
 
 ## 7. Running cost
 
 | Part | Cost |
 |---|---|
-| Lambda, DynamoDB, scheduled triggers | Nothing, inside AWS's permanent free allowances at one person's volume |
+| Lambda, DynamoDB, scheduled trigger | Nothing, inside AWS's permanent free allowances at one person's volume |
 | API Gateway | Nothing for 12 months, then well under a cent a month |
-| Gmail API, Pub/Sub, Instagram API | Nothing |
 | Raspberry Pi 5 | The owner's hardware and a few watts of electricity |
-| Apple, WhatsApp, bridges | Nothing |
+| Apple, WhatsApp, mail, bridges | Nothing |
 
 An AWS account opened on or after 15 July 2025 has to be on the paid plan to
 keep running after six months. Usage inside the permanent free allowances
@@ -497,17 +474,21 @@ still costs nothing on that plan.
 ## 8. Open points
 
 - **AWS region:** not chosen yet. The owner picks it before the first deploy.
-- **Sample emails:** build step 3 needs a few real LinkedIn, Facebook and
-  Instagram message-notification emails from the owner's inbox, in the
-  language the accounts use, to write and test the parsers against. It is
-  not confirmed that Facebook and Instagram still send one for every message.
-- **Instagram access level:** unknown until the test in build step 5.
+- **Sample emails:** the notification-email parsers need a few real
+  LinkedIn, Facebook and Instagram message-notification emails from the
+  owner's inbox, in the language the accounts use, to write and test the
+  parsers against. It is not confirmed that Facebook and Instagram still
+  send one for every message.
+- **Gmail labels over IMAP:** which labels IMAP exposes (categories such as
+  Promotions may not be among them) is checked when the mail connector is
+  built.
+- **Instagram access level:** unknown until the webhook test.
 - **Bridges:** the state of the LinkedIn bridge was not verified. The trial
   settles whether any of the three bridges is kept.
 
 ## 9. Who does what (my call)
 
-The builder has no access to the owner's AWS account, Raspberry Pi, Google,
+The builder has no access to the owner's AWS account, Raspberry Pi, mail,
 Meta, WhatsApp or social accounts. Each build step therefore ends with tested code
 plus a short setup guide. The owner does the deploy, the Pi install and the
 linking, and the live end-to-end check is done together after that.
