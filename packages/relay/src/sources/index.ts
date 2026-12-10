@@ -3,13 +3,15 @@
  * WhatsApp in step 7) adds it here.
  */
 import type { Source } from '../source.js';
+import { MailSource } from './mail/mail-source.js';
 import { TestSource } from './test-source.js';
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 /** The sources this relay runs, given its environment variables. */
 export function createSources(env: Environment): Source[] {
-  const sources: Source[] = [];
+  // Mail over IMAP: always on. It holds no connection until an account is linked.
+  const sources: Source[] = [new MailSource()];
 
   // Development only: made-up items every so many seconds.
   const testSeconds = Number(env['SOCIALTRAP_TEST_SOURCE_SECONDS']);

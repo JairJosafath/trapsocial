@@ -2,6 +2,7 @@
 export const PRODUCT_NAME = 'SocialTrap';
 
 export * from './api.js';
+export * from './email/index.js';
 export * from './envelope.js';
 export * from './filter.js';
 export * from './message.js';

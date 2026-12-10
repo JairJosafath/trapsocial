@@ -30,8 +30,8 @@ const normalised: NormalisedMessage = {
 };
 
 describe('normaliser registry', () => {
-  it('has no normalisers until steps 6 and 7 add them', () => {
-    expect(Object.keys(normalisers)).toEqual([]);
+  it('has the email normaliser; step 7 adds WhatsApp', () => {
+    expect(Object.keys(normalisers)).toEqual(['email']);
     expect(normalise(envelope)).toEqual({ outcome: 'unsupported', source: 'whatsapp' });
   });
 

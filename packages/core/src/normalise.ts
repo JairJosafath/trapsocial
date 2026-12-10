@@ -4,6 +4,7 @@
  * step 7. Each adds its function to `normalisers` below.
  */
 import type { Envelope, EnvelopeSource } from './envelope.js';
+import { normaliseEmail } from './email/normalise.js';
 import type { NormalisedMessage } from './message.js';
 
 /**
@@ -32,8 +33,8 @@ export type Normaliser = (envelope: Envelope) => NormaliseResult;
 
 export type NormaliserRegistry = Readonly<Partial<Record<EnvelopeSource, Normaliser>>>;
 
-/** The normalisers that exist. Steps 6 and 7 add `email` and `whatsapp`. */
-export const normalisers: NormaliserRegistry = {};
+/** The normalisers that exist. Step 7 adds `whatsapp`. */
+export const normalisers: NormaliserRegistry = { email: normaliseEmail };
 
 /**
  * Normalises an envelope with the normaliser registered for its source. Never
