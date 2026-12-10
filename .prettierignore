@@ -1,0 +1,9 @@
+node_modules
+dist
+cdk.out
+coverage
+package-lock.json
+# The design, roadmap and diagram are kept as their authors wrote them.
+docs/superpowers
+docs/architecture
+docs/plan.md
