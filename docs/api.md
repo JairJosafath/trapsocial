@@ -101,8 +101,7 @@ the backend's opaque name for the message in the app API.
   `+`; for email, the address as it was linked, in lower case.
 - `raw` is what the source delivered, untouched. Its shape per source is
   pinned down by the step that builds the source, together with that source's
-  normaliser: for email see "Email raw payload" below; WhatsApp follows in
-  step 7.
+  normaliser: see "Email raw payload" and "WhatsApp raw payload" below.
 - `id` is new compared with the design. The sender of the envelope chooses
   it, and the same item always gets the same id, also when it is sent again
   after a failure or a restart. Ingest uses it to be idempotent before it has
@@ -180,6 +179,83 @@ What the normaliser makes of it (`normaliseEmail`):
 
 A mail whose `From` is the account's own address is skipped as `fromOwner`.
 `openLink` is not set for email.
+
+### WhatsApp raw payload (`whatsapp/raw.ts`)
+
+What the relay's WhatsApp source puts in `raw`: what Baileys (7.2, the
+open-source client, design 5.1) delivered, as JSON. It is one of two
+objects.
+
+A **message**, Baileys' `WAMessage` from its `messages.upsert` event:
+
+```json
+{
+  "key": {
+    "remoteJid": "15550123456@s.whatsapp.net",
+    "fromMe": false,
+    "id": "3EB0C431C26A1916E07A"
+  },
+  "messageTimestamp": 1765299990,
+  "pushName": "Jane",
+  "message": { "conversation": "Lunch at noon?" }
+}
+```
+
+A **call**, Baileys' `WACallEvent` from its `call` event:
+
+```json
+{
+  "chatId": "15550123456@s.whatsapp.net",
+  "from": "15550123456@s.whatsapp.net",
+  "id": "A1B2C3D4E5F6",
+  "date": "2025-12-09T17:06:35.000Z",
+  "isVideo": false,
+  "status": "offer",
+  "offline": false
+}
+```
+
+- Untouched except for what JSON cannot hold: bytes (media keys, hashes,
+  thumbnails) are left out, protobuf `Long` numbers are plain numbers, a
+  `Date` is ISO 8601. Media is never downloaded.
+- `key.remoteJid` is the chat: `<number>@s.whatsapp.net` for a person,
+  `<id>@g.us` for a group, `<id>@lid` for a person WhatsApp addresses by a
+  hidden id. In a group, `key.participant` is the sender.
+- A hidden id comes with the number where it is known: Baileys fills
+  `key.remoteJidAlt`, `key.participantAlt` and `callerPn`, and where it did
+  not, the relay fills them from the pairs Baileys keeps on the Pi (it asks
+  WhatsApp nothing).
+- The relay forwards every message with content of both kinds of
+  `messages.upsert`: `notify` (new) and `append` (arrived while the relay was
+  away). It does not forward stubs without `message` (a message not
+  decrypted yet carries the same id as the decrypted one that follows). Of a
+  call it forwards only the update with `status: "offer"` (it comes in).
+  Deciding what is a message is left to the normaliser.
+- A payload that would be over 256 KiB as an envelope loses its quoted
+  messages (`contextInfo`), then has its longest texts cut with `[…]`.
+- The envelope `id` is `whatsapp:<account>:<key.id>` for a message and
+  `whatsapp:<account>:call/<id>` for a call. `account` is the linked number,
+  `+15550123456`.
+
+What the normaliser makes of it (`normaliseWhatsApp`):
+
+| Message field | From                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform`    | `whatsapp`.                                                                                                                                                                                   |
+| `id`          | `key.id`; for a call, the call `id`.                                                                                                                                                          |
+| `sender`      | `id`: the number, `+15550123456`, from the `…Alt` field, else the address itself; a hidden id with no known number stays `<id>@lid`. `name`: `pushName`, else `verifiedBizName`, else `id`.   |
+| `chat`        | A group (`@g.us`): `group` with the group's address as `id`, as `whatsapp.listGroups` returns it. Otherwise `direct` with the sender's `id`.                                                  |
+| `kind`        | `message`; `call` for a call.                                                                                                                                                                 |
+| `text`        | `conversation`, `extendedTextMessage.text`, or a placeholder for other content with its caption: `[photo] caption`, `[voice message]`, `[document] name`, …; `[voice call]` / `[video call]`. |
+| `openLink`    | `https://wa.me/<number>` for a direct chat with a known number; not set in groups.                                                                                                            |
+| `receivedAt`  | `messageTimestamp` (call: `date`); the envelope's `receivedAt` when it is missing.                                                                                                            |
+
+Skipped: `fromOwner` for `key.fromMe` and for the account's own number;
+`notAMessage` for status updates (`status@broadcast`), channels
+(`@newsletter`), call updates other than `offer`, and content that is no
+message (reactions, edits, deletions, poll votes, protocol messages, stubs).
+Content the normaliser has no name for becomes `[message]`, so nothing a
+person sent goes missing.
 
 ### People, groups, rules (`settings.ts`)
 
@@ -768,6 +844,7 @@ above.
 | Rule test                     | Tests the conditions alone over the last 1 to 30 days; returns counts and the newest 100 matches.                                                                |
 | Mail accounts                 | Stored encrypted in the backend; the relay gets them by command when linked and from `GET /relay/accounts` when it starts.                                       |
 | Groups                        | Appear by themselves (group list, incoming messages), not allowed until the owner allows them.                                                                   |
+| WhatsApp payload              | Baileys' message or call object as JSON, without bytes; numbers of hidden ids filled in on the Pi. Envelope id from `key.id` (`call/<id>` for calls).            |
 | Starter rules                 | `STARTER_RULES` in core: payment reminders, sign-in codes, deliveries today. All off until created.                                                              |
 | Meta's Instagram webhook      | Not part of this contract yet. `instagram` is reserved as an envelope source for when the access test passes.                                                    |
 

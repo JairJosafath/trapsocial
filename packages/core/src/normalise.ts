@@ -6,6 +6,7 @@
 import type { Envelope, EnvelopeSource } from './envelope.js';
 import { normaliseEmail } from './email/normalise.js';
 import type { NormalisedMessage } from './message.js';
+import { normaliseWhatsApp } from './whatsapp/normalise.js';
 
 /**
  * Why an item is not a message to store:
@@ -33,8 +34,11 @@ export type Normaliser = (envelope: Envelope) => NormaliseResult;
 
 export type NormaliserRegistry = Readonly<Partial<Record<EnvelopeSource, Normaliser>>>;
 
-/** The normalisers that exist. Step 7 adds `whatsapp`. */
-export const normalisers: NormaliserRegistry = { email: normaliseEmail };
+/** The normalisers that exist. */
+export const normalisers: NormaliserRegistry = {
+  email: normaliseEmail,
+  whatsapp: normaliseWhatsApp,
+};
 
 /**
  * Normalises an envelope with the normaliser registered for its source. Never
