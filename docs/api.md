@@ -100,8 +100,9 @@ the backend's opaque name for the message in the app API.
 - `account` for WhatsApp is the linked number in international form with a
   `+`; for email, the address as it was linked, in lower case.
 - `raw` is what the source delivered, untouched. Its shape per source is
-  pinned down by the step that builds the source (6 for email, 7 for
-  WhatsApp), together with that source's normaliser.
+  pinned down by the step that builds the source, together with that source's
+  normaliser: for email see "Email raw payload" below; WhatsApp follows in
+  step 7.
 - `id` is new compared with the design. The sender of the envelope chooses
   it, and the same item always gets the same id, also when it is sent again
   after a failure or a restart. Ingest uses it to be idempotent before it has
@@ -109,6 +110,76 @@ the backend's opaque name for the message in the app API.
   exist (`<source>:<account>:<the source's message id>`); otherwise give the
   item a UUID once, when it is first written to the relay's queue. At most
   200 characters.
+
+### Email raw payload (`email/raw.ts`)
+
+What the relay's mail source puts in `raw` (design 5.1: "an email's headers
+and text parts"), and what the email normaliser reads:
+
+```json
+{
+  "mailbox": "INBOX",
+  "uidValidity": "7",
+  "uid": 42,
+  "internalDate": 1765299000,
+  "size": 48211,
+  "headers": "From: Jane Doe <jane@example.com>\r\nSubject: Lunch\r\n\r\n",
+  "parts": [
+    {
+      "part": "1.1",
+      "type": "text/plain",
+      "parameters": { "charset": "utf-8" },
+      "encoding": "quoted-printable",
+      "size": 50,
+      "body": "Gr=C3=BC=C3=9Fe, Jane"
+    },
+    { "part": "1.2", "type": "text/html", "size": 301744, "body": "<html>…", "truncated": true }
+  ],
+  "gmail": { "labels": ["\\Important", "Receipts"], "msgId": "…", "threadId": "…" }
+}
+```
+
+- It is what the mail server delivered, untouched: nothing is decoded. A mail
+  is bytes, and one mail can hold several character sets, so `headers` and
+  every `body` are **byte strings**: one character per byte, each a code
+  point from 0 to 255. Most mail is 7-bit and reads as it is. The normaliser
+  removes the transfer encoding (`encoding`) and decodes the character set
+  (`parameters.charset`).
+- `headers` is the message's whole header block (RFC 5322), at most the first
+  32 KiB of it.
+- `parts` holds at most one `text/plain` and one `text/html` part: the first
+  of each in the message that is not an attachment, found from the server's
+  `BODYSTRUCTURE`. At most the first 64 KiB of the plain part and 128 KiB of
+  the HTML part are fetched. Attachments and every other part are never
+  fetched. `part` is the IMAP part number, `size` the part's full size on the
+  server.
+- `truncated` (and `headersTruncated`) say that only the beginning is there.
+  After fetching, the relay cuts further if the envelope would still be over
+  256 KiB as JSON: the HTML part first, then the plain part, then the headers.
+- `mailbox`, `uidValidity` and `uid` say where the message sits (IMAP);
+  `internalDate` is when the mail server received it; `size` is the whole
+  message, attachments included.
+- `gmail` is there only for a server with Gmail's IMAP extension
+  (`X-GM-EXT-1`): `labels` are `X-GM-LABELS` as IMAP gives them, system labels
+  with their backslash (`\Important`). Which labels a real account exposes is
+  one of the owner's manual checks.
+- The envelope `id` is `email:<account>:<uidValidity>-<uid>`.
+
+What the normaliser makes of it (`normaliseEmail`):
+
+| Message field | From                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `platform`    | `email`. Step 8 turns notification emails into `linkedin`, `facebook`, `instagram` messages, building on `readEmail`. |
+| `id`          | `Message-ID` without its angle brackets; without a usable one, `<uidValidity>-<uid>`.                                 |
+| `sender`      | The first address of `From` (else of `Sender`), in lower case, and its display name; the address when it has no name. |
+| `chat`        | `direct`, with the sender's address as `id`.                                                                          |
+| `subject`     | Decoded (RFC 2047), on one line; left out when empty.                                                                 |
+| `text`        | The plain part; when there is none or it is empty, the HTML part with its tags stripped. A cut text ends in `[…]`.    |
+| `labels`      | `gmail.labels`, unchanged; absent for accounts that are not Gmail.                                                    |
+| `receivedAt`  | `internalDate`; the envelope's `receivedAt` when it is missing.                                                       |
+
+A mail whose `From` is the account's own address is skipped as `fromOwner`.
+`openLink` is not set for email.
 
 ### People, groups, rules (`settings.ts`)
 

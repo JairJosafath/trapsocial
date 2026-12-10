@@ -6,7 +6,7 @@ import { envelopeBytes, toEnvelope } from './envelope.js';
 import { dataPaths, Relay } from './relay.js';
 import { SettingsStore } from './settings.js';
 import type { RawItem, Source, SourceContext } from './source.js';
-import { createSources } from './sources/index.js';
+import { createSources, type Environment } from './sources/index.js';
 import { TEST_SOURCE, TestSource } from './sources/test-source.js';
 import { FakeBackend } from './testing/fake-backend.js';
 import { MemoryLogger, temporaryDirectory, TestClock, until } from './testing/helpers.js';
@@ -257,11 +257,13 @@ describe('the relay, end to end against a fake endpoint', () => {
     });
 
     it('is off unless SOCIALTRAP_TEST_SOURCE_SECONDS is set', () => {
-      expect(createSources({})).toEqual([]);
-      expect(createSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: 'yes' })).toEqual([]);
-      expect(createSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: '0' })).toEqual([]);
-      const [source] = createSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: '5' });
-      expect(source).toBeInstanceOf(TestSource);
+      // The mail source (step 6) is always in the list; this is about the test source.
+      const testSources = (env: Environment): Source[] =>
+        createSources(env).filter((source) => source instanceof TestSource);
+      expect(testSources({})).toEqual([]);
+      expect(testSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: 'yes' })).toEqual([]);
+      expect(testSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: '0' })).toEqual([]);
+      expect(testSources({ SOCIALTRAP_TEST_SOURCE_SECONDS: '5' })).toHaveLength(1);
     });
   });
 });

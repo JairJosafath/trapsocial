@@ -19,7 +19,8 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@socialtrap/core": "*"
+    "@socialtrap/core": "*",
+    "imapflow": "^2.12.2"
   },
   "bin": {
     "socialtrap-relay": "./dist/main.js"
