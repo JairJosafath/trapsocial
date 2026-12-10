@@ -1,0 +1,14 @@
+{
+  // Type-checks the Vitest config files, which belong to no package's build.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "outDir": "node_modules/.cache/socialtrap-tools"
+  },
+  "include": [
+    "vitest.config.ts",
+    "vitest.shared.ts",
+    "packages/*/vitest.config.ts",
+    "infra/vitest.config.ts"
+  ]
+}

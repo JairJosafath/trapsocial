@@ -1,0 +1,21 @@
+{
+  "name": "@socialtrap/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Svelte home-screen web app.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@socialtrap/core": "*"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9"
+  }
+}

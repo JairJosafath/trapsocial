@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/backend" },
+    { "path": "packages/relay" },
+    { "path": "infra" },
+    { "path": "tsconfig.tools.json" }
+  ]
+}
