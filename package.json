@@ -15,12 +15,13 @@
     "infra"
   ],
   "scripts": {
-    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run e2e",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc -b && npm run typecheck --workspaces",
     "test": "vitest run",
-    "build": "npm run build --workspaces"
+    "build": "npm run build --workspaces",
+    "e2e": "npm run e2e --workspaces --if-present"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

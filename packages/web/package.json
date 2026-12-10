@@ -7,14 +7,19 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test --trace off"
   },
   "dependencies": {
     "@socialtrap/core": "*"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@testing-library/svelte": "^5.4.2",
+    "jsdom": "^31.1.0",
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9"
   }

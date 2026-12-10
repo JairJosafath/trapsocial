@@ -26,4 +26,6 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The web app's end-to-end tests drive a real browser.
+      - run: npx playwright install --with-deps chromium
       - run: npm run check
