@@ -131,7 +131,8 @@ export class Relay {
     this.#started = [];
     this.#stopping.abort();
     await Promise.all(this.#loops);
-    await this.#commands.idle();
+    // A command still being carried out gets a moment to finish and report.
+    await Promise.race([this.#commands.idle(), this.#clock.sleep(5_000)]);
   }
 
   #contextFor(source: Source, sessionDir: string): SourceContext {
