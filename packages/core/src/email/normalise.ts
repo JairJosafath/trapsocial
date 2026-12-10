@@ -19,6 +19,9 @@ import type { EmailRaw, EmailRawPart } from './raw.js';
 /** Appended to a text whose part was cut by the relay. */
 export const TRUNCATION_MARK = '[…]';
 
+/** What a decoder puts where bytes are not a character: U+FFFD. */
+const REPLACEMENT_CHARACTER = 0xfffd;
+
 /** A message id longer than this is not used as the message's id. */
 const MESSAGE_ID_LENGTH = 200;
 
@@ -82,7 +85,11 @@ function decodePart(part: EmailRawPart): string {
   const encoding = typeof part.encoding === 'string' ? part.encoding : undefined;
   let text = decodeCharset(decodeTransferEncoding(part.body, encoding), charset);
   // A cut can end in the middle of a character.
-  if (part.truncated === true) text = text.replace(/\ufffd+$/, '');
+  if (part.truncated === true) {
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) === REPLACEMENT_CHARACTER) end -= 1;
+    text = text.slice(0, end);
+  }
   if (part.type.toLowerCase() === 'text/plain' && parameters['format'] === 'flowed') {
     text = unflow(text, parameters['delsp'] === 'yes');
   }

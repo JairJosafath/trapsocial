@@ -39,9 +39,7 @@ export async function pairRelay(options: {
   }
   const code = normalisePairingCode(options.code);
   if (code === undefined) {
-    throw new PairingError(
-      'A pairing code is 8 letters and digits, as the app shows it under Settings.',
-    );
+    throw new PairingError('A pairing code is 8 letters and digits, as the app shows it.');
   }
   let secret: string;
   try {

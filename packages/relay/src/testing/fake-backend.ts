@@ -52,6 +52,7 @@ export class FakeBackend {
   fail: (request: RecordedRequest) => number | 'drop' | undefined = () => undefined;
 
   readonly #server: Server;
+  #url = '';
 
   private constructor(server: Server) {
     this.#server = server;
@@ -67,13 +68,13 @@ export class FakeBackend {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    backend.#url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     return backend;
   }
 
-  /** The base URL, without a trailing slash. */
+  /** The base URL, without a trailing slash. It stays known after `stop()`. */
   get url(): string {
-    const address = this.#server.address() as AddressInfo;
-    return `http://127.0.0.1:${String(address.port)}`;
+    return this.#url;
   }
 
   get credentials(): { apiUrl: string; secret: string } {

@@ -490,3 +490,45 @@ describe('the email normaliser: what it cannot read', () => {
     });
   });
 });
+
+describe('the email normaliser: hostile input', () => {
+  it('decodes odd quoted-printable as the RFC says', () => {
+    const body = ['a=3Db', 'soft =', 'break', 'bad =ZZ escape', 'trailing space \t', 'cut =C'].join(
+      '\r\n',
+    );
+    const raw: EmailRaw = {
+      headers: 'From: jane@example.com\r\n\r\n',
+      parts: [{ part: '1', type: 'text/plain', encoding: 'Quoted-Printable', body }],
+    };
+    expect(normaliseEmail(envelopeOf(raw))).toMatchObject({
+      outcome: 'message',
+      message: { text: 'a=b\nsoft break\nbad =ZZ escape\ntrailing space\ncut' },
+    });
+  });
+
+  it('stays fast on bodies built to be slow', () => {
+    const size = 128 * 1024;
+    const bodies: [string, string, string | undefined][] = [
+      ['text/plain', ' '.repeat(size), 'quoted-printable'],
+      ['text/plain', '\xff'.repeat(size), undefined],
+      ['text/plain', '=\r\n'.repeat(size / 4), 'quoted-printable'],
+      ['text/html', '<p>'.repeat(size / 3), undefined],
+      ['text/html', '<'.repeat(size), undefined],
+      ['text/html', `<a href="${'"'.repeat(size)}`, undefined],
+      ['text/html', '<style>'.repeat(size / 8), undefined],
+      ['text/html', '<div> </div>\n'.repeat(size / 16), undefined],
+      ['text/html', '&amp'.repeat(size / 4), undefined],
+      ['text/html', '\n '.repeat(size / 2), undefined],
+    ];
+    const started = Date.now();
+    for (const [type, body, encoding] of bodies) {
+      const part = { part: '1', type, body, truncated: true, parameters: { charset: 'utf-8' } };
+      const raw: EmailRaw = {
+        headers: `From: ${'('.repeat(2000)} <jane@example.com>\r\nSubject: ${'=?utf-8?Q?a?= '.repeat(2000)}\r\n\r\n`,
+        parts: [encoding === undefined ? part : { ...part, encoding }],
+      };
+      expect(normaliseEmail(envelopeOf(raw)).outcome).toBe('message');
+    }
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+});

@@ -1,0 +1,29 @@
+# The SocialTrap relay, the same on the Raspberry Pi and on a development
+# machine. How to use it: docs/setup/raspberry-pi.md.
+#
+#   docker compose up -d --build        build and start
+#   docker compose run --rm relay pair  pair with the backend (asks for the code)
+#   docker compose logs -f relay        what it is doing
+name: socialtrap
+
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: packages/relay/Dockerfile
+    image: socialtrap-relay
+    restart: unless-stopped
+    init: true
+    environment:
+      # The backend's base URL. Read from the .env file next to this file.
+      SOCIALTRAP_API_URL: ${SOCIALTRAP_API_URL:?Set SOCIALTRAP_API_URL in the .env file next to compose.yaml}
+      # Development only: made-up items every so many seconds. Empty is off.
+      SOCIALTRAP_TEST_SOURCE_SECONDS: ${SOCIALTRAP_TEST_SOURCE_SECONDS:-}
+    volumes:
+      - data:/data
+    # No ports: the relay makes outgoing connections only.
+    stop_grace_period: 30s
+
+volumes:
+  # Settings (endpoint and secret), the queue and the sessions.
+  data:
