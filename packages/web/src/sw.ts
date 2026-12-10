@@ -39,11 +39,17 @@ sw.addEventListener('activate', (event) => {
   );
 });
 
+const FILES = new Set(__PRECACHE__.map((file) => new URL(file, sw.registration.scope).href));
+
 // The app's own files come from the cache, so it opens without a connection.
-// Requests to the API are on another origin and are left alone.
+// Everything else is left to the browser: above all the API, which the
+// backend serves from this same address (docs/api.md, "What the backend adds").
 sw.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== sw.location.origin) return;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  const isPage = request.mode === 'navigate' && url.origin === sw.location.origin;
+  if (!isPage && !FILES.has(url.origin + url.pathname)) return;
   event.respondWith(
     // The files are the same for every caller, so a `Vary` header of the host
     // (static hosts add `Vary: Origin`) must not hide them.
