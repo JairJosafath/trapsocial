@@ -36,8 +36,10 @@ npm run check
 
 `npm run check` runs, in order: `lint` (ESLint, then `prettier --check`),
 `typecheck` (`tsc -b`, then each workspace's own type check, which for the web
-app is `svelte-check`), `test` (one Vitest run over every workspace) and
-`build` (every workspace; `infra` runs `cdk synth`). It must pass before every
+app is `svelte-check`), `test` (one Vitest run over every workspace), `build`
+(every workspace; `infra` runs `cdk synth`) and `e2e` (the web app's Playwright
+run against its mock API; it needs Chromium, which
+`npx playwright install chromium` fetches). It must pass before every
 push, and CI runs it on every pull request whatever its base branch. Keep it
 green; a step that adds a new kind of check adds it to `npm run check`.
 
